@@ -31,6 +31,10 @@ _LOGGER = logging.getLogger(__name__)
 SITE_DATA_STORE_KEY = "plejd_site_data"
 SITE_DATA_STORE_VERSION = 1
 
+# Last working BLE gateway per site, so reconnects after a restart try it first
+GATEWAY_STORE_KEY = "plejd_gateway"
+GATEWAY_STORE_VERSION = 1
+
 
 class PlejdSite:
     """Controller for a Plejd site mesh."""
@@ -56,6 +60,8 @@ class PlejdSite:
         }
 
         self.store = Store(hass, SITE_DATA_STORE_VERSION, SITE_DATA_STORE_KEY)
+        self.gateway_store = Store(hass, GATEWAY_STORE_VERSION, GATEWAY_STORE_KEY)
+        self._saved_gateway = None
 
         self.manager: PlejdManager = PlejdManager(**self.credentials)
 
@@ -86,6 +92,7 @@ class PlejdSite:
         cached_site_data = site_data_cache.get(self.credentials["siteId"])
 
         await self.manager.init(cached_site_data)
+        await self.load_preferred_gateway()
 
         self.devices = self.manager.devices
         registered_hw = set()
@@ -196,6 +203,28 @@ class PlejdSite:
             return
         if not await self.manager.ping():
             _LOGGER.debug("Ping failed")
+            return
+        await self.save_preferred_gateway()
+
+    async def load_preferred_gateway(self) -> None:
+        """Restore the last working gateway for this site."""
+        data = await self.gateway_store.async_load()
+        if not isinstance(data, dict):
+            data = {}
+        self._saved_gateway = data.get(self.credentials["siteId"])
+        self.manager.mesh.preferred_gateway = self._saved_gateway
+
+    async def save_preferred_gateway(self) -> None:
+        """Persist the current gateway if it changed."""
+        gateway = self.manager.mesh.preferred_gateway
+        if not gateway or gateway == self._saved_gateway:
+            return
+        data = await self.gateway_store.async_load()
+        if not isinstance(data, dict):
+            data = {}
+        data[self.credentials["siteId"]] = gateway
+        await self.gateway_store.async_save(data)
+        self._saved_gateway = gateway
 
     async def _broadcast_time(self, *_) -> None:
         """Check that the mesh clock is in sync."""

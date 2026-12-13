@@ -13,3 +13,5 @@ custom_components/*/
 !.vscode/
 !.github/
 !parse_json.py
+!tests/
+!pytest.ini
