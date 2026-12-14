@@ -6,6 +6,7 @@ from typing import cast, Callable
 from collections import defaultdict
 
 from homeassistant.components import bluetooth
+from homeassistant.components.bluetooth import MONOTONIC_TIME
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -34,6 +35,9 @@ SITE_DATA_STORE_VERSION = 1
 # Last working BLE gateway per site, so reconnects after a restart try it first
 GATEWAY_STORE_KEY = "plejd_gateway"
 GATEWAY_STORE_VERSION = 1
+
+# Nodes the Bluetooth proxy heard within this window count as reachable
+RECENTLY_HEARD_SECONDS = 60
 
 
 class PlejdSite:
@@ -201,10 +205,26 @@ class PlejdSite:
         """Ping the plejd mesh to connect or maintain the connection."""
         if self.stopping or not self.started:
             return
+        self._refresh_mesh_devices()
         if not await self.manager.ping():
             _LOGGER.debug("Ping failed")
             return
         await self.save_preferred_gateway()
+
+    def _refresh_mesh_devices(self) -> None:
+        """Update last seen and RSSI from Home Assistant's advertisement table.
+
+        The discovery callback only fires when an advertisement changes, and
+        Plejd nodes keep repeating the same one, so it can't tell which nodes
+        are reachable right now.
+        """
+        now = MONOTONIC_TIME()
+        for service_info in bluetooth.async_discovered_service_info(self.hass, True):
+            if PLEJD_SERVICE.lower() not in service_info.service_uuids:
+                continue
+            if now - service_info.time > RECENTLY_HEARD_SECONDS:
+                continue
+            self.manager.refresh_mesh_device(service_info.device, service_info.rssi)
 
     async def load_preferred_gateway(self) -> None:
         """Restore the last working gateway for this site."""

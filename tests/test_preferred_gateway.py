@@ -6,6 +6,7 @@ first guess when reconnecting after a restart.
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.plejd import plejd_site
 from custom_components.plejd.const import DOMAIN
 from custom_components.plejd.plejd_site import PlejdSite
 
@@ -47,6 +48,9 @@ async def test_ping_saves_new_gateway(hass, monkeypatch):
         return True
 
     monkeypatch.setattr(site.manager, "ping", fake_ping)
+    monkeypatch.setattr(
+        plejd_site.bluetooth, "async_discovered_service_info", lambda *_: []
+    )
     await site._ping()
 
     after = make_site(hass)
